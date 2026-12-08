@@ -82,7 +82,8 @@ header h1{font:700 22px/1 "Barlow Condensed",sans-serif;margin:0;flex:1;letter-s
       <p>Richte die Kamera auf das Objekt oder nimm ein Foto auf. Danach ziehst du mit dem Finger die Linien.</p>
       <div class="row">
         <button id="bStart" class="on">Kamera starten</button>
-        <label class="btn">Foto aufnehmen / wählen<input id="file" type="file" accept="image/*" capture="environment" hidden></label>
+        <label class="btn">Foto aufnehmen<input id="file" type="file" accept="image/*" capture="environment" hidden></label>
+        <label class="btn">Bild aus Galerie<input id="fileG" type="file" accept="image/*" hidden></label>
       </div>
       <p id="camMsg" style="font-size:14px;color:#9aa1a9"></p>
     </div>
@@ -112,7 +113,9 @@ header h1{font:700 22px/1 "Barlow Condensed",sans-serif;margin:0;flex:1;letter-s
     <button id="bFreeze" disabled>Standbild</button>
     <button id="bRef">Bezug neu</button>
     <button id="bClear">Linien löschen</button>
+    <button id="bSave" class="on">Bild speichern</button>
     <label class="btn">Foto<input id="file2" type="file" accept="image/*" capture="environment" hidden></label>
+    <label class="btn">Galerie<input id="file3" type="file" accept="image/*" hidden></label>
     <button id="bCopy">Wert kopieren</button>
   </div>
 </section>
@@ -144,7 +147,7 @@ header h1{font:700 22px/1 "Barlow Condensed",sans-serif;margin:0;flex:1;letter-s
 <script>
 {
 const $=id=>document.getElementById(id);
-const stage=$('stage'),vid=$('vid'),bg=$('bg'),ov=$('ov'),bx=bg.getContext('2d'),ox=ov.getContext('2d');
+const stage=$('stage'),vid=$('vid'),bg=$('bg'),ov=$('ov'),bx=bg.getContext('2d');let ox=ov.getContext('2d'),EXP=false;
 let W=0,H=0,dpr=1,stream=null,live=false,frozen=false,snap=null,snapFit='cover';
 let refMode='draw',ref=null,meas=null,drag=null,lastRes=null;
 let g={x:0,y:0,z:9.81},gHas=false,gFrozen=null,sensOn=false;
@@ -220,7 +223,7 @@ $('bStart').onclick=async()=>{
 function loadPhoto(f){if(!f)return;const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;c.getContext('2d').drawImage(img,0,0);
   snap=c;snapFit='contain';stopCam();frozen=true;$('empty').hidden=true;$('bFreeze').disabled=true;ref=refMode==='draw'?null:ref;meas=null;resize();URL.revokeObjectURL(img.src);
   showHint(refMode==='draw'?'1. Bezugslinie an der geraden Kante ziehen':'Linie entlang der Kante ziehen')};img.src=URL.createObjectURL(f)}
-$('file').onchange=e=>loadPhoto(e.target.files[0]);$('file2').onchange=e=>{loadPhoto(e.target.files[0]);e.target.value=''};
+for(const i of['file','fileG','file2','file3'])$(i).onchange=e=>{loadPhoto(e.target.files[0]);e.target.value=''};
 function stopCam(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;live=false;vid.srcObject=null}
 $('bFreeze').onclick=()=>{
   if(!live)return;frozen=!frozen;
@@ -264,7 +267,7 @@ ov.addEventListener('pointerup',()=>{if(!drag)return;const l=drag.l;
 
 function line(l,col,w,dash){ox.save();ox.strokeStyle='rgba(0,0,0,.55)';ox.lineWidth=w+3;ox.setLineDash(dash||[]);ox.beginPath();ox.moveTo(l.a.x,l.a.y);ox.lineTo(l.b.x,l.b.y);ox.stroke();
   ox.strokeStyle=col;ox.lineWidth=w;ox.stroke();ox.restore()}
-function knob(p,col){ox.beginPath();ox.arc(p.x,p.y,11,0,7);ox.fillStyle='rgba(0,0,0,.35)';ox.fill();ox.lineWidth=2.5;ox.strokeStyle=col;ox.stroke();ox.beginPath();ox.arc(p.x,p.y,2.5,0,7);ox.fillStyle=col;ox.fill()}
+function knob(p,col){if(EXP)return;ox.beginPath();ox.arc(p.x,p.y,11,0,7);ox.fillStyle='rgba(0,0,0,.35)';ox.fill();ox.lineWidth=2.5;ox.strokeStyle=col;ox.stroke();ox.beginPath();ox.arc(p.x,p.y,2.5,0,7);ox.fillStyle=col;ox.fill()}
 function loupe(p){const s=bg.width?bg:null;const R=54,z=2.5,cx=p.x<W/2?W-R-12:R+12,cy=R+12;
   ox.save();ox.beginPath();ox.arc(cx,cy,R,0,7);ox.clip();ox.fillStyle='#000';ox.fillRect(cx-R,cy-R,2*R,2*R);
   const src=snap?bg:vid;try{if(snap)ox.drawImage(bg,(p.x-R/z)*dpr,(p.y-R/z)*dpr,2*R/z*dpr,2*R/z*dpr,cx-R,cy-R,2*R,2*R);}catch(e){}
@@ -272,11 +275,11 @@ function loupe(p){const s=bg.width?bg:null;const R=54,z=2.5,cx=p.x<W/2?W-R-12:R+
   ox.beginPath();ox.arc(cx,cy,R,0,7);ox.strokeStyle='#ffd400';ox.lineWidth=2;ox.stroke()}
 
 function draw(p){
-  ox.setTransform(dpr,0,0,dpr,0,0);ox.clearRect(0,0,W,H);
+  if(!EXP){ox.setTransform(dpr,0,0,dpr,0,0);ox.clearRect(0,0,W,H)}
   if(meas&&anchored()&&!(drag&&drag.fresh&&drag.l===ref))meas.a={...anchorPt()};   // zweiter Schenkel hängt am Ankerpunkt
   const rd=refDir();
   if(ref&&refMode==='draw'){line(ref,'#22c7e6',3);knob(ref.a,'#22c7e6');knob(ref.b,'#22c7e6');
-    if(anchored()){const q=anchorPt();ox.beginPath();ox.arc(q.x,q.y,17,0,7);ox.strokeStyle='#ffd400';ox.lineWidth=2;ox.setLineDash([4,4]);ox.stroke();ox.setLineDash([])}}
+    if(anchored()&&!EXP){const q=anchorPt();ox.beginPath();ox.arc(q.x,q.y,17,0,7);ox.strokeStyle='#ffd400';ox.lineWidth=2;ox.setLineDash([4,4]);ox.stroke();ox.setLineDash([])}}
   let res=null;
   if(meas&&rd&&Math.hypot(meas.b.x-meas.a.x,meas.b.y-meas.a.y)>4&&Math.hypot(rd.x,rd.y)>.01){
     // Scheitelpunkt: Schnitt der Linien oder Startpunkt der Messlinie
@@ -298,7 +301,7 @@ function draw(p){
     ox.fillStyle='rgba(0,0,0,.65)';ox.fillRect(tx-tw/2,ty-13,tw,26);ox.fillStyle='#ffd400';ox.fillText(txt,tx,ty);
   }
   if(meas){line(meas,'#ffd400',3.5);if(!anchored())knob(meas.a,'#ffd400');knob(meas.b,'#ffd400')}
-  if(p&&drag&&snap)loupe(p);
+  if(p&&drag&&snap&&!EXP)loupe(p);
   lastRes=res;
   if(res==null){$('angle').innerHTML='–<small>°</small>';['supp','acute','slope'].forEach(i=>$(i).textContent='–');
     if(refMode==='grav'&&!gHas)$('slope').textContent='–'}
@@ -316,6 +319,31 @@ $('aL').onclick=()=>setAnchor('L');$('aR').onclick=()=>setAnchor('R');$('aF').on
 $('bRef').onclick=()=>{ref=null;showHint('Bezugslinie neu ziehen');draw()};
 $('bClear').onclick=()=>{ref=null;meas=null;draw();showHint(refMode==='draw'?'1. Bezugslinie ziehen':'Linie ziehen')};
 $('bCopy').onclick=async()=>{if(lastRes==null)return showHint('Noch kein Winkel gemessen');try{await navigator.clipboard.writeText(fmt(lastRes)+'°');showHint('Kopiert: '+fmt(lastRes)+'°')}catch(e){showHint(fmt(lastRes)+'° (Kopieren nicht erlaubt)')}};
+
+/* ---------- Bild mit Linien speichern ---------- */
+let lastBlob=null;
+$('bSave').onclick=async()=>{
+  if(!$('empty').hidden)return showHint('Erst ein Bild aufnehmen oder wählen');
+  if(live&&!frozen)$('bFreeze').onclick();               // Live-Bild vorher einfrieren
+  if(!snap)return;
+  const k=(snapFit==='cover'?Math.max:Math.min)(W/snap.width,H/snap.height),offX=(W-snap.width*k)/2,offY=(H-snap.height*k)/2;
+  const x0=Math.max(0,offX),y0=Math.max(0,offY),x1=Math.min(W,offX+snap.width*k),y1=Math.min(H,offY+snap.height*k);
+  const c=document.createElement('canvas');c.width=Math.round((x1-x0)/k);c.height=Math.round((y1-y0)/k);const e=c.getContext('2d');
+  e.drawImage(snap,(offX-x0)/k,(offY-y0)/k);
+  e.setTransform(1/k,0,0,1/k,-x0/k,-y0/k);
+  const keep=ox;ox=e;EXP=true;try{draw()}finally{ox=keep;EXP=false}
+  if(lastRes!=null){ // Messwert-Schild unten links
+    e.setTransform(1,0,0,1,0,0);const s=Math.max(1,c.width/900),t='Winkel '+fmt(lastRes)+'°   Gegenwinkel '+fmt(180-lastRes)+'°';
+    e.font=`700 ${Math.round(30*s)}px "Barlow Condensed",sans-serif`;const w=e.measureText(t).width+28*s;
+    e.fillStyle='rgba(0,0,0,.7)';e.fillRect(14*s,c.height-62*s,w,48*s);e.fillStyle='#ffd400';e.textBaseline='middle';e.textAlign='left';e.fillText(t,28*s,c.height-38*s)}
+  draw();
+  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.92));if(!blob)return showHint('Speichern nicht möglich');
+  const d=new Date(),name=`Winkel_${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}_${String(d.getHours()).padStart(2,'0')}${String(d.getMinutes()).padStart(2,'0')}.jpg`;
+  const file=new File([blob],name,{type:'image/jpeg'});
+  try{if(IOS&&navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Winkelmessung'});return}}catch(err){if(err&&err.name==='AbortError')return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000);showHint('Bild gespeichert: '+name);
+};
 addEventListener('orientationchange',()=>setTimeout(resize,300));
 resize();
 }
