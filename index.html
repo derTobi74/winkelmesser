@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#16181b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Winkel">
+<link rel="apple-touch-icon" href="icon.png">
+<title>Winkelmesser</title>
+<meta name="claude:search" content="Winkelmesser-Webapp fürs Handy mit zwei Modi: Kamera-Winkelmesser, bei dem man über ein Live-Bild oder Foto eine Bezugslinie und eine Messlinie zieht und den Winkel abliest, und digitaler Neigungsmesser bzw. Wasserwaage über die Lagesensoren. Dunkle Werkstatt-Optik mit Wasserwaagen-Gelb, große Ziffern, verschiebbare Linienenden.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: nüchternes Werkstattwerkzeug, schnell ablesbar mit einer Hand
+   IDEA: eine Wasserwaage / ein Schmiege-Winkel aus Aluminium mit gelber Libelle
+   PICTURE: das Messbild selbst füllt den Schirm, darunter die große Ablese-Skala
+   COLOUR and TYPE: Graphit, Wasserwaagen-Gelb für die Messlinie, Cyan für die Bezugslinie; Barlow Condensed für Zahlen
+   LAYOUT: Kopf mit Modus-Umschalter, Messfeld füllt die Höhe, Bedienleiste unten in Daumenreichweite */
+:root{color-scheme:light dark;--bg:light-dark(#eceae4,#16181b);--panel:light-dark(#ffffff,#202327);--ink:light-dark(#16181b,#eef0f2);--mute:light-dark(#5c6066,#9aa1a9);--line:light-dark(#d6d3cb,#33373d);--y:#ffd400;--yk:#1a1600;--c:#22c7e6}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+.app{height:100dvh;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.num{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;font-variant-numeric:tabular-nums}
+button,label.btn{font:600 15px Barlow,sans-serif;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+button:focus-visible,label.btn:focus-within{outline:3px solid var(--c);outline-offset:2px}
+button.on{background:var(--y);color:var(--yk);border-color:var(--y)}
+button:disabled{opacity:.45}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+
+<style>
+header{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line)}
+header h1{font:700 22px/1 "Barlow Condensed",sans-serif;margin:0;flex:1;letter-spacing:.01em}
+.tabs{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:3px;gap:3px}
+.tabs button{border:0;min-height:38px;background:transparent}
+.tabs button.on{background:var(--y);color:var(--yk)}
+</style>
+<header>
+  <h1>Winkelmesser</h1>
+  <div class="tabs" role="tablist">
+    <button id="tCam" class="on" role="tab">Kamera</button>
+    <button id="tTilt" role="tab">Neigung</button>
+  </div>
+</header>
+
+<style>
+.view{flex:1;display:flex;flex-direction:column;min-height:0}
+.view[hidden]{display:none}
+.stage{position:relative;flex:1;min-height:0;background:#0d0e10;overflow:hidden;touch-action:none}
+.stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%}
+.stage video{object-fit:cover}
+.empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;color:#c9ced4}
+.empty p{max-width:34ch;margin:0 0 4px}
+.empty .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.hint{position:absolute;left:10px;right:10px;top:10px;font-size:14px;color:#fff;background:rgba(0,0,0,.55);padding:8px 12px;border-radius:10px;pointer-events:none;text-align:center}
+.readout{display:flex;align-items:flex-end;gap:16px;padding:10px 14px 4px;flex-wrap:wrap}
+.big{font-size:clamp(52px,15vw,84px);line-height:.9;color:var(--ink)}
+.big small{font-size:.5em;color:var(--mute)}
+.sub{display:grid;grid-template-columns:auto auto;gap:0 12px;font-size:15px;color:var(--mute);padding-bottom:6px}
+.sub b{color:var(--ink);font-family:"Barlow Condensed",sans-serif;font-size:19px;text-align:right}
+.bar{display:flex;gap:8px;padding:6px 14px 12px;overflow-x:auto}
+.bar>*{flex:none}
+.seg{display:flex;gap:4px;padding:0 14px 6px;flex-wrap:wrap;align-items:center;font-size:14px;color:var(--mute)}
+.seg button{min-height:36px;font-size:14px;padding:0 10px}
+</style>
+<section class="view" id="vCam">
+  <div class="stage" id="stage">
+    <video id="vid" playsinline muted></video>
+    <canvas id="bg"></canvas>
+    <canvas id="ov"></canvas>
+    <div class="empty" id="empty">
+      <p>Richte die Kamera auf das Objekt oder nimm ein Foto auf. Danach ziehst du mit dem Finger die Linien.</p>
+      <div class="row">
+        <button id="bStart" class="on">Kamera starten</button>
+        <label class="btn">Foto aufnehmen / wählen<input id="file" type="file" accept="image/*" capture="environment" hidden></label>
+      </div>
+      <p id="camMsg" style="font-size:14px;color:#9aa1a9"></p>
+    </div>
+    <div class="hint" id="hint" hidden></div>
+  </div>
+  <div class="seg" role="group" aria-label="Bezug">
+    Bezug:
+    <button id="rDraw" class="on">Gezeichnete Linie</button>
+    <button id="rScreen">Bildschirm waagerecht</button>
+    <button id="rGrav">Echte Waagerechte</button>
+  </div>
+  <div class="seg" role="group" aria-label="Scheitelpunkt" id="anchorRow">
+    Scheitel:
+    <button id="aL" class="on">Links verankert</button>
+    <button id="aR">Rechts verankert</button>
+    <button id="aF">Frei</button>
+  </div>
+  <div class="readout">
+    <div class="big num" id="angle">–<small>°</small></div>
+    <div class="sub">
+      <span>Gegenwinkel</span><b id="supp">–</b>
+      <span>Spitzer Winkel</span><b id="acute">–</b>
+      <span>Steigung</span><b id="slope">–</b>
+    </div>
+  </div>
+  <div class="bar">
+    <button id="bFreeze" disabled>Standbild</button>
+    <button id="bRef">Bezug neu</button>
+    <button id="bClear">Linien löschen</button>
+    <label class="btn">Foto<input id="file2" type="file" accept="image/*" capture="environment" hidden></label>
+    <button id="bCopy">Wert kopieren</button>
+  </div>
+</section>
+
+<style>
+.tilt{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px;min-height:0}
+.dial{position:relative;width:min(78vw,52vh,360px);aspect-ratio:1}
+.dial svg{width:100%;height:100%;display:block}
+.tbig{font-size:clamp(64px,20vw,110px);line-height:.9}
+.tsub{display:flex;gap:18px;color:var(--mute);font-size:15px;flex-wrap:wrap;justify-content:center}
+.tsub b{color:var(--ink);font:700 20px "Barlow Condensed",sans-serif}
+.msg{color:var(--mute);font-size:14px;text-align:center;max-width:40ch;margin:0}
+</style>
+<section class="view" id="vTilt" hidden>
+  <div class="tilt">
+    <div class="dial"><svg id="dial" viewBox="-110 -110 220 220" aria-label="Libelle"></svg></div>
+    <div class="tbig num" id="tVal">–°</div>
+    <div class="tsub" id="tSub"></div>
+    <p class="msg" id="tMsg">Handy mit der Kante an die Fläche halten – oder flach darauflegen.</p>
+  </div>
+  <div class="bar" style="justify-content:center">
+    <button id="bSens" class="on">Sensoren starten</button>
+    <button id="bZero">Nullen</button>
+    <button id="bHold">Halten</button>
+  </div>
+</section>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const stage=$('stage'),vid=$('vid'),bg=$('bg'),ov=$('ov'),bx=bg.getContext('2d'),ox=ov.getContext('2d');
+let W=0,H=0,dpr=1,stream=null,live=false,frozen=false,snap=null,snapFit='cover';
+let refMode='draw',ref=null,meas=null,drag=null,lastRes=null;
+let g={x:0,y:0,z:9.81},gHas=false,gFrozen=null,sensOn=false;
+const DEG=180/Math.PI;
+
+/* ---------- Ansicht wechseln ---------- */
+function tab(c){$('tCam').classList.toggle('on',c);$('tTilt').classList.toggle('on',!c);$('vCam').hidden=!c;$('vTilt').hidden=c;if(c)resize()}
+$('tCam').onclick=()=>tab(true);$('tTilt').onclick=()=>tab(false);
+
+/* ---------- Sensoren ---------- */
+const IOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+function onMotion(e){const a=e.accelerationIncludingGravity;if(!a||a.x==null)return;const s=IOS?-1:1;feed(a.x*s,a.y*s,a.z*s)}
+function onOrient(e){if(gHasMotion||e.beta==null)return;const b=e.beta/DEG,c=e.gamma/DEG;feed(-Math.cos(b)*Math.sin(c)*9.81,Math.sin(b)*9.81,Math.cos(b)*Math.cos(c)*9.81)}
+let gHasMotion=false;
+function feed(x,y,z){const k=gHas?.18:1;g.x+=(x-g.x)*k;g.y+=(y-g.y)*k;g.z+=(z-g.z)*k;gHas=true;gHasMotion=true;tick()}
+async function startSensors(){
+  if(sensOn)return true;
+  try{if(typeof DeviceMotionEvent!=='undefined'&&DeviceMotionEvent.requestPermission){const p=await DeviceMotionEvent.requestPermission();if(p!=='granted')throw 0}}catch(e){sensMsg('Zugriff auf die Bewegungssensoren wurde nicht erlaubt.');return false}
+  addEventListener('devicemotion',onMotion);addEventListener('deviceorientation',onOrient);sensOn=true;$('bSens').classList.remove('on');$('bSens').textContent='Sensoren aktiv';
+  setTimeout(()=>{if(!gHas)sensMsg('Keine Sensordaten. In der Claude-Vorschau sind die Sensoren gesperrt – öffne die App über ihre eigene https-Adresse (z. B. GitHub Pages) im Handy-Browser.')},2000);
+  return true}
+function sensMsg(t){$('tMsg').textContent=t;showHint(t,5000)}
+$('bSens').onclick=startSensors;
+
+/* Schwerkraft in Bildschirmkoordinaten (x rechts, y oben) */
+function screenG(src){const a=((screen.orientation&&screen.orientation.angle)||window.orientation||0)/DEG;const s=src||g;
+  return{x:s.x*Math.cos(a)-s.y*Math.sin(a),y:s.x*Math.sin(a)+s.y*Math.cos(a),z:s.z}}
+
+/* ---------- Neigungsmesser ---------- */
+let zero={edge:0,x:0,y:0},hold=false,lastT={edge:0,x:0,y:0,flat:true,tot:0};
+const dial=$('dial');
+dial.innerHTML=`<circle r="104" fill="var(--panel)" stroke="var(--line)" stroke-width="2"/>`+
+  Array.from({length:72},(_,i)=>{const a=i*5/DEG,l=i%18==0?14:i%2==0?8:4;return `<line x1="${Math.cos(a)*104}" y1="${Math.sin(a)*104}" x2="${Math.cos(a)*(104-l)}" y2="${Math.sin(a)*(104-l)}" stroke="var(--mute)" stroke-width="${i%18==0?2:1}"/>`}).join('')+
+  `<g id="hz"><line x1="-90" y1="0" x2="90" y2="0" stroke="var(--y)" stroke-width="5" stroke-linecap="round"/><line x1="0" y1="0" x2="0" y2="-22" stroke="var(--y)" stroke-width="3"/></g>`+
+  `<circle r="34" fill="none" stroke="var(--c)" stroke-width="1.5" stroke-dasharray="4 4"/><circle id="bub" r="16" fill="var(--y)" fill-opacity=".85" stroke="var(--yk)" stroke-width="1.5"/>`+
+  `<line x1="-104" y1="0" x2="104" y2="0" stroke="var(--line)"/><line x1="0" y1="-104" x2="0" y2="104" stroke="var(--line)"/>`;
+const fmt=(v,d=1)=>(Math.round(v*10**d)/10**d).toFixed(d).replace('.',',');
+function tick(){
+  if(refMode==='grav'&&!frozen)draw();
+  if($('vTilt').hidden||hold)return;
+  const s=screenG(),m=Math.hypot(s.x,s.y,s.z)||1;
+  const tot=Math.acos(Math.min(1,Math.abs(s.z)/m))*DEG, flat=tot<40;
+  const edge=Math.atan2(s.x,s.y)*DEG;            // Unterkante zur Waagerechten
+  const tx=Math.atan2(s.x,Math.abs(s.z))*DEG, ty=Math.atan2(s.y,Math.abs(s.z))*DEG;
+  lastT={edge:wrap(edge-zero.edge),x:tx-zero.x,y:ty-zero.y,flat,tot};
+  const hz=$('hz'),bub=$('bub');
+  if(flat){
+    const r=Math.min(1,Math.hypot(lastT.x,lastT.y)/20)*80,ang=Math.atan2(-lastT.y,lastT.x);
+    bub.setAttribute('cx',-Math.cos(ang)*r);bub.setAttribute('cy',Math.sin(ang)*r);bub.style.display='';hz.style.display='none';
+    const t=Math.hypot(lastT.x,lastT.y);$('tVal').textContent=fmt(t)+'°';
+    $('tSub').innerHTML=`<span>Links/rechts <b>${fmt(lastT.x)}°</b></span><span>Vor/zurück <b>${fmt(lastT.y)}°</b></span><span>Steigung <b>${fmt(Math.tan(t/DEG)*100)} %</b></span>`;
+    $('tMsg').textContent='Flach liegend: Libelle zeigt die Neigung der Fläche.';
+  }else{
+    bub.style.display='none';hz.style.display='';hz.setAttribute('transform',`rotate(${lastT.edge})`);
+    const e=lastT.edge,a=Math.abs(e)>90?180-Math.abs(e):Math.abs(e);
+    $('tVal').textContent=fmt(a)+'°';
+    $('tSub').innerHTML=`<span>Zur Senkrechten <b>${fmt(90-a)}°</b></span><span>Steigung <b>${a<89?fmt(Math.tan(a/DEG)*100)+' %':'–'}</b></span><span>Richtung <b>${e>0?'↘':e<0?'↗':'–'}</b></span>`;
+    $('tMsg').textContent='Hochkant: Winkel der Handy-Unterkante zur Waagerechten.';
+  }
+}
+const wrap=a=>((a+180)%360+360)%360-180;
+$('bZero').onclick=()=>{const s=screenG();zero.edge=Math.atan2(s.x,s.y)*DEG;zero.x=Math.atan2(s.x,Math.abs(s.z))*DEG;zero.y=Math.atan2(s.y,Math.abs(s.z))*DEG;hold=false;$('bHold').classList.remove('on');tick()};
+$('bHold').onclick=()=>{hold=!hold;$('bHold').classList.toggle('on',hold);$('bHold').textContent=hold?'Gehalten':'Halten'};
+
+/* ---------- Kamera / Foto ---------- */
+function showHint(t,ms=2600){const h=$('hint');h.textContent=t;h.hidden=false;clearTimeout(showHint.t);showHint.t=setTimeout(()=>h.hidden=true,ms)}
+$('bStart').onclick=async()=>{
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
+    vid.srcObject=stream;await vid.play();live=true;frozen=false;snap=null;$('empty').hidden=true;$('bFreeze').disabled=false;
+    showHint(refMode==='draw'?'1. Bezugslinie an der geraden Kante ziehen':'Linie entlang der Kante ziehen');draw();
+  }catch(e){$('camMsg').textContent='Live-Kamera ist hier nicht verfügbar (in der Claude-Vorschau gesperrt). Nutze „Foto aufnehmen“ – oder öffne die App über ihre eigene https-Adresse.'}
+};
+function loadPhoto(f){if(!f)return;const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;c.getContext('2d').drawImage(img,0,0);
+  snap=c;snapFit='contain';stopCam();frozen=true;$('empty').hidden=true;$('bFreeze').disabled=true;ref=refMode==='draw'?null:ref;meas=null;resize();URL.revokeObjectURL(img.src);
+  showHint(refMode==='draw'?'1. Bezugslinie an der geraden Kante ziehen':'Linie entlang der Kante ziehen')};img.src=URL.createObjectURL(f)}
+$('file').onchange=e=>loadPhoto(e.target.files[0]);$('file2').onchange=e=>{loadPhoto(e.target.files[0]);e.target.value=''};
+function stopCam(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;live=false;vid.srcObject=null}
+$('bFreeze').onclick=()=>{
+  if(!live)return;frozen=!frozen;
+  if(frozen){const c=document.createElement('canvas');c.width=vid.videoWidth;c.height=vid.videoHeight;c.getContext('2d').drawImage(vid,0,0);snap=c;snapFit='cover';vid.pause();gFrozen={...g}}
+  else{snap=null;vid.play();gFrozen=null}
+  $('bFreeze').classList.toggle('on',frozen);$('bFreeze').textContent=frozen?'Live':'Standbild';drawBg();draw()};
+
+function resize(){const r=stage.getBoundingClientRect();if(!r.width)return;dpr=devicePixelRatio||1;
+  const sx=W?r.width/W:1,sy=H?r.height/H:1;[ref,meas].forEach(l=>{if(l&&W){l.a.x*=sx;l.b.x*=sx;l.a.y*=sy;l.b.y*=sy}});
+  W=r.width;H=r.height;for(const c of[bg,ov]){c.width=W*dpr;c.height=H*dpr}drawBg();draw()}
+const ro=new ResizeObserver(resize);ro.observe(stage);
+function drawBg(){bx.setTransform(1,0,0,1,0,0);bx.clearRect(0,0,bg.width,bg.height);bg.style.display=snap?'':'none';vid.style.display=snap?'none':'';if(!snap)return;
+  const k=(snapFit==='cover'?Math.max:Math.min)(bg.width/snap.width,bg.height/snap.height),w=snap.width*k,h=snap.height*k;
+  bx.drawImage(snap,(bg.width-w)/2,(bg.height-h)/2,w,h)}
+
+/* ---------- Linien zeichnen ---------- */
+function refDir(){
+  if(refMode==='draw')return ref?{x:ref.b.x-ref.a.x,y:ref.b.y-ref.a.y}:null;
+  if(refMode==='screen')return{x:1,y:0};
+  if(!gHas)return null;const s=screenG(frozen&&gFrozen?gFrozen:g);return{x:s.y,y:s.x}; // senkrecht zur Lotrichtung, in Canvas-Koordinaten
+}
+const pt=e=>{const r=ov.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
+let anchor='L';
+const anchored=()=>refMode==='draw'&&anchor!=='F'&&ref&&Math.hypot(ref.b.x-ref.a.x,ref.b.y-ref.a.y)>4;
+function anchorPt(){const l=ref.a.x<=ref.b.x?ref.a:ref.b,r=l===ref.a?ref.b:ref.a;return anchor==='L'?l:r}
+function segDist(p,l){const dx=l.b.x-l.a.x,dy=l.b.y-l.a.y,n=dx*dx+dy*dy||1,t=Math.max(0,Math.min(1,((p.x-l.a.x)*dx+(p.y-l.a.y)*dy)/n));return Math.hypot(l.a.x+dx*t-p.x,l.a.y+dy*t-p.y)}
+ov.addEventListener('pointerdown',e=>{if(!$('empty').hidden)return;ov.setPointerCapture(e.pointerId);const p=pt(e);
+  for(const l of[meas,ref])if(l)for(const k of['a','b']){if(l===meas&&k==='a'&&anchored())continue;if(Math.hypot(l[k].x-p.x,l[k].y-p.y)<28){drag={l,k};return}}
+  if(ref&&refMode==='draw'&&segDist(p,ref)<18){drag={l:ref,move:true,last:p};return}   // ganze Bezugslinie verschieben
+  let l;
+  if(refMode==='draw'&&!ref){l={a:{...p},b:{...p}};ref=l}
+  else{l={a:anchored()?{...anchorPt()}:{...p},b:{...p}};meas=l}
+  drag={l,k:'b',fresh:true};draw(p)});
+ov.addEventListener('pointermove',e=>{if(!drag)return;const p=pt(e);
+  if(drag.move){const dx=p.x-drag.last.x,dy=p.y-drag.last.y;for(const k of['a','b']){ref[k].x+=dx;ref[k].y+=dy}drag.last=p}
+  else drag.l[drag.k]=p;draw(p)});
+ov.addEventListener('pointerup',()=>{if(!drag)return;const l=drag.l;
+  if(drag.fresh&&Math.hypot(l.b.x-l.a.x,l.b.y-l.a.y)<12){if(l===ref)ref=null;else meas=null}
+  else if(drag.fresh&&l===ref)showHint('2. Jetzt die zu messende Linie ziehen');
+  drag=null;draw()});
+
+function line(l,col,w,dash){ox.save();ox.strokeStyle='rgba(0,0,0,.55)';ox.lineWidth=w+3;ox.setLineDash(dash||[]);ox.beginPath();ox.moveTo(l.a.x,l.a.y);ox.lineTo(l.b.x,l.b.y);ox.stroke();
+  ox.strokeStyle=col;ox.lineWidth=w;ox.stroke();ox.restore()}
+function knob(p,col){ox.beginPath();ox.arc(p.x,p.y,11,0,7);ox.fillStyle='rgba(0,0,0,.35)';ox.fill();ox.lineWidth=2.5;ox.strokeStyle=col;ox.stroke();ox.beginPath();ox.arc(p.x,p.y,2.5,0,7);ox.fillStyle=col;ox.fill()}
+function loupe(p){const s=bg.width?bg:null;const R=54,z=2.5,cx=p.x<W/2?W-R-12:R+12,cy=R+12;
+  ox.save();ox.beginPath();ox.arc(cx,cy,R,0,7);ox.clip();ox.fillStyle='#000';ox.fillRect(cx-R,cy-R,2*R,2*R);
+  const src=snap?bg:vid;try{if(snap)ox.drawImage(bg,(p.x-R/z)*dpr,(p.y-R/z)*dpr,2*R/z*dpr,2*R/z*dpr,cx-R,cy-R,2*R,2*R);}catch(e){}
+  ox.strokeStyle='#fff';ox.lineWidth=1;ox.beginPath();ox.moveTo(cx-R,cy);ox.lineTo(cx+R,cy);ox.moveTo(cx,cy-R);ox.lineTo(cx,cy+R);ox.stroke();ox.restore();
+  ox.beginPath();ox.arc(cx,cy,R,0,7);ox.strokeStyle='#ffd400';ox.lineWidth=2;ox.stroke()}
+
+function draw(p){
+  ox.setTransform(dpr,0,0,dpr,0,0);ox.clearRect(0,0,W,H);
+  if(meas&&anchored()&&!(drag&&drag.fresh&&drag.l===ref))meas.a={...anchorPt()};   // zweiter Schenkel hängt am Ankerpunkt
+  const rd=refDir();
+  if(ref&&refMode==='draw'){line(ref,'#22c7e6',3);knob(ref.a,'#22c7e6');knob(ref.b,'#22c7e6');
+    if(anchored()){const q=anchorPt();ox.beginPath();ox.arc(q.x,q.y,17,0,7);ox.strokeStyle='#ffd400';ox.lineWidth=2;ox.setLineDash([4,4]);ox.stroke();ox.setLineDash([])}}
+  let res=null;
+  if(meas&&rd&&Math.hypot(meas.b.x-meas.a.x,meas.b.y-meas.a.y)>4&&Math.hypot(rd.x,rd.y)>.01){
+    // Scheitelpunkt: Schnitt der Linien oder Startpunkt der Messlinie
+    let c={...meas.a};
+    if(refMode==='draw'&&!anchored()){const d1=rd,d2={x:meas.b.x-meas.a.x,y:meas.b.y-meas.a.y},den=d1.x*d2.y-d1.y*d2.x;
+      if(Math.abs(den)>1e-6){const t=((meas.a.x-ref.a.x)*d2.y-(meas.a.y-ref.a.y)*d2.x)/den,q={x:ref.a.x+d1.x*t,y:ref.a.y+d1.y*t};if(q.x>-W*.5&&q.x<W*1.5&&q.y>-H*.5&&q.y<H*1.5)c=q}}
+    else{const n=Math.hypot(rd.x,rd.y),L=Math.max(W,H)*2;line({a:{x:c.x-rd.x/n*L,y:c.y-rd.y/n*L},b:{x:c.x+rd.x/n*L,y:c.y+rd.y/n*L}},'#22c7e6',2,[10,8])}
+    const far=Math.hypot(meas.a.x-c.x,meas.a.y-c.y)>Math.hypot(meas.b.x-c.x,meas.b.y-c.y)?meas.a:meas.b;
+    const fm=Math.atan2(-(far.y-c.y),far.x-c.x)*DEG;let fr=Math.atan2(-rd.y,rd.x)*DEG,d=((fm-fr)%360+360)%360;
+    if(anchored()){ // echter Schenkelwinkel zwischen Bezugs- und Messlinie (0–180°)
+      const q=anchorPt(),o=q===ref.a?ref.b:ref.a;fr=Math.atan2(-(o.y-c.y),o.x-c.x)*DEG;d=((fm-fr)%360+360)%360;
+      if(d>180){fr=fm;d=360-d}}
+    else if(d>=180){fr+=180;d-=180}
+    res=d;const R=Math.min(70,Math.hypot(far.x-c.x,far.y-c.y)*.6);
+    ox.beginPath();ox.moveTo(c.x,c.y);ox.arc(c.x,c.y,R,-fr/DEG,-(fr+d)/DEG,true);ox.closePath();ox.fillStyle='rgba(255,212,0,.22)';ox.fill();
+    ox.beginPath();ox.arc(c.x,c.y,R,-fr/DEG,-(fr+d)/DEG,true);ox.strokeStyle='#ffd400';ox.lineWidth=2;ox.stroke();
+    const mid=-(fr+d/2)/DEG,tx=c.x+Math.cos(mid)*(R+26),ty=c.y+Math.sin(mid)*(R+26),txt=fmt(d)+'°';
+    ox.font='700 20px "Barlow Condensed",sans-serif';ox.textAlign='center';ox.textBaseline='middle';const tw=ox.measureText(txt).width+12;
+    ox.fillStyle='rgba(0,0,0,.65)';ox.fillRect(tx-tw/2,ty-13,tw,26);ox.fillStyle='#ffd400';ox.fillText(txt,tx,ty);
+  }
+  if(meas){line(meas,'#ffd400',3.5);if(!anchored())knob(meas.a,'#ffd400');knob(meas.b,'#ffd400')}
+  if(p&&drag&&snap)loupe(p);
+  lastRes=res;
+  if(res==null){$('angle').innerHTML='–<small>°</small>';['supp','acute','slope'].forEach(i=>$(i).textContent='–');
+    if(refMode==='grav'&&!gHas)$('slope').textContent='–'}
+  else{const a=Math.min(res,180-res);$('angle').innerHTML=fmt(res)+'<small>°</small>';$('supp').textContent=fmt(180-res)+'°';$('acute').textContent=fmt(a)+'°';
+    $('slope').textContent=a<89?fmt(Math.tan(a/DEG)*100)+' %':'–'}
+}
+function setRef(m){refMode=m;['rDraw','rScreen','rGrav'].forEach(i=>$(i).classList.toggle('on',$(i).id==={draw:'rDraw',screen:'rScreen',grav:'rGrav'}[m]));
+  $('bRef').disabled=m!=='draw';$('anchorRow').hidden=m!=='draw';
+  if(m==='grav'){startSensors();if(frozen&&!gFrozen)showHint('Hinweis: Für ein Foto gilt die aktuelle Handylage als Waagerechte-Bezug.',4000)}
+  draw()}
+$('rDraw').onclick=()=>setRef('draw');$('rScreen').onclick=()=>setRef('screen');$('rGrav').onclick=()=>setRef('grav');
+function setAnchor(a){anchor=a;['aL','aR','aF'].forEach(i=>$(i).classList.toggle('on',i==='a'+a));
+  showHint(a==='F'?'Scheitel frei: beide Enden der Messlinie verschiebbar':'Messlinie startet am '+(a==='L'?'linken':'rechten')+' Ende der Bezugslinie');draw()}
+$('aL').onclick=()=>setAnchor('L');$('aR').onclick=()=>setAnchor('R');$('aF').onclick=()=>setAnchor('F');
+$('bRef').onclick=()=>{ref=null;showHint('Bezugslinie neu ziehen');draw()};
+$('bClear').onclick=()=>{ref=null;meas=null;draw();showHint(refMode==='draw'?'1. Bezugslinie ziehen':'Linie ziehen')};
+$('bCopy').onclick=async()=>{if(lastRes==null)return showHint('Noch kein Winkel gemessen');try{await navigator.clipboard.writeText(fmt(lastRes)+'°');showHint('Kopiert: '+fmt(lastRes)+'°')}catch(e){showHint(fmt(lastRes)+'° (Kopieren nicht erlaubt)')}};
+addEventListener('orientationchange',()=>setTimeout(resize,300));
+resize();
+}
+</script>
+</body>
+</html>
